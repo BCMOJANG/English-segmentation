@@ -6,15 +6,63 @@
 <title>音频分割工具</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%230067c0' d='M4 12a8 8 0 1 1 16 0h-1a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-5a10 10 0 0 0-20 0v5a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2z'/></svg>">
 <script>
-(function(){ try { if (sessionStorage.getItem('navAnimate') === '1') { sessionStorage.removeItem('navAnimate'); document.documentElement.className += ' page-in'; } } catch(e){} })();
+// Apply the saved theme before the stylesheet can paint the page.
+try {
+  document.documentElement.dataset.theme = localStorage.getItem('theme') || 'dark';
+} catch (e) {
+  document.documentElement.dataset.theme = 'dark';
+}
 </script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="page-app">
+<div id="updateBanner" class="update-banner" aria-live="polite"></div>
 
 <div class="nav-scrim" id="navScrim"></div>
 <div class="nav-view">
 <nav class="nav-pane" id="navPane">
+  <script>
+  // Restore the pane before first paint and when crossing a breakpoint.
+  (function() {
+    var pane = document.getElementById('navPane');
+    var scrim = document.getElementById('navScrim');
+    var mobile = matchMedia('(max-width: 768px)');
+    var compact = matchMedia('(max-width: 1200px)');
+
+    function restorePane() {
+      var collapsed = compact.matches;
+      try {
+        collapsed = compact.matches
+          ? sessionStorage.getItem('compactNavExpanded') !== '1'
+          : localStorage.getItem('navCollapsed') === '1';
+      } catch (e) {}
+      pane.classList.toggle('collapsed', !mobile.matches && collapsed);
+      pane.classList.remove('open');
+      scrim.classList.remove('show');
+    }
+
+    function togglePane() {
+      document.body.classList.add('nav-interactive');
+      if (mobile.matches) {
+        scrim.classList.toggle('show', pane.classList.toggle('open'));
+        return;
+      }
+      var collapsed = pane.classList.toggle('collapsed');
+      try {
+        if (compact.matches) sessionStorage.setItem('compactNavExpanded', collapsed ? '0' : '1');
+        else localStorage.setItem('navCollapsed', collapsed ? '1' : '0');
+      } catch (e) {}
+    }
+
+    restorePane();
+    mobile.addEventListener('change', restorePane);
+    compact.addEventListener('change', restorePane);
+    scrim.addEventListener('click', togglePane);
+    document.addEventListener('DOMContentLoaded', function() {
+      document.getElementById('paneToggle').addEventListener('click', togglePane);
+    });
+  })();
+  </script>
   <div class="nav-app">
     <div class="app-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></svg></div>
     <div class="nav-title">音频分割工具</div>
@@ -55,14 +103,13 @@
     </button>
   </div>
   <div class="container">
-  <div id="updateBanner" class="update-banner"><div class="update-banner-inner"></div></div>
 
 <div class="main-row">
   <div class="col-left">
     <div class="card">
       <div class="upload-zone" id="uploadZone">
         <div class="icon"><svg viewBox="0 0 24 24" width="56" height="56" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></svg></div>
-        <div class="text">点击或拖拽音频文件到此处</div>
+        <div class="text">点击选择音频，或拖到页面任意位置</div>
         <div class="hint">支持 WAV · MP3 · OGG · FLAC · M4A</div>
         <input type="file" id="fileInput" accept="audio/*">
       </div>
@@ -132,9 +179,6 @@
       <h2>分割结果</h2>
       <div class="results-summary" id="resultsSummary"></div>
     </div>
-    <label class="wave-toggle">
-      <input type="checkbox" id="waveToggle"> 波形图
-    </label>
   </div>
   <div id="resultsList"></div>
   <div class="download-all-wrap" id="downloadAllWrap">
@@ -156,7 +200,7 @@
         <li>调整静音参数：最小静音长度、静音阈值、保留静音</li>
         <li>点击「开始分割」，实时查看处理进度与日志</li>
         <li>在线试听每个片段，或单独下载 / 一键打包 ZIP</li>
-        <li>「波形图」开关可预览片段波形；右上角切换深色 / 浅色主题</li>
+        <li>右上角切换深色 / 浅色主题</li>
         <li>空格键快速播放 / 暂停第一段，Esc 停止播放</li>
       </ul>
     </div>
@@ -329,7 +373,6 @@ var isProcessing = false;
 var baseName = 'audio';
 var playbackPositions = {};
 var _decTimer = null;
-var _showWaveforms = false;
 var APP_VERSION_STR = 'v1.5';
 
 var ICONS = {
@@ -346,7 +389,7 @@ var ICONS = {
   warn: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>'
 };
 
-var HISTORY_LINK = '<a class="update-link" href="update.html" target="_blank" rel="noopener" title="查看历史更新">查看历史更新</a>';
+var HISTORY_LINK = '<a class="update-link" href="update.html" target="_blank" rel="noopener" title="查看历史更新">查看更新</a>';
 
 var pb = {
   ctx: null, index: -1, source: null, startTime: 0, offset: 0,
@@ -383,20 +426,30 @@ function cmpVer(a, b) {
   return 0;
 }
 
-function showUpdat(text, ver) {
-  if (!text) return;
+function showUpdatePill(message, ver, canDownload) {
   var banner = $('updateBanner');
-  var inner = banner.querySelector('.update-banner-inner');
-  inner.innerHTML =
-    '<div class="update-info"><strong>' + ICONS.mega + ' 更新内容</strong>' +
-    '<div style="margin-top:6px;font-size:.82rem;line-height:1.6;white-space:pre-wrap">' + escHtml(text) + '</div></div>' +
-    HISTORY_LINK +
-    '<button class="close-btn" id="updateCloseBtn">&times;</button>';
+  banner.innerHTML = '<strong>' + message + '</strong>' + HISTORY_LINK +
+    (canDownload ? '<button class="update-link" id="updateDownloadBtn">下载</button>' : '') +
+    '<button class="close-btn" aria-label="关闭更新提示">&times;</button>';
   banner.classList.add('show');
-  $('updateCloseBtn').addEventListener('click', function() {
+  var timer;
+  function pause() { clearTimeout(timer); }
+  function schedule() {
+    pause();
+    if (!banner.querySelector(':focus-visible') && !(window.matchMedia('(hover: hover)').matches && banner.matches(':hover'))) {
+      timer = setTimeout(function() { banner.classList.remove('show'); }, 4000);
+    }
+  }
+  banner.onmouseenter = pause;
+  banner.addEventListener('focusin', pause);
+  banner.onmouseleave = schedule;
+  banner.addEventListener('focusout', schedule);
+  banner.querySelector('.close-btn').onclick = function() {
+    pause();
     banner.classList.remove('show');
     if (ver) localStorage.setItem('dismissedVersion', ver);
-  });
+  };
+  schedule();
 }
 
 function checkUpdate() {
@@ -413,19 +466,10 @@ function checkUpdate() {
       var remoteVer = text.trim().replace(/^version\s*=\s*/i, '').trim();
       if (localStorage.getItem('dismissedVersion') === remoteVer) return;
       if (cmpVer(remoteVer, APP_VERSION_STR) <= 0) {
-        if (updatText) showUpdat(updatText, remoteVer);
+        if (updatText) showUpdatePill(ICONS.mega + ' ' + escHtml(remoteVer) + ' 更新内容', remoteVer);
         return;
       }
-      var banner = $('updateBanner');
-      var inner = banner.querySelector('.update-banner-inner');
-      var updatHtml = updatText ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:.82rem;line-height:1.6;white-space:pre-wrap">' + escHtml(updatText) + '</div>' : '';
-      inner.innerHTML =
-        '<div class="update-info"><strong>' + ICONS.mega + ' 有新版本可用 (' + escHtml(remoteVer) + ')</strong>' +
-        '<div style="margin-top:4px;font-size:.82rem;line-height:1.6;white-space:pre-wrap">本地版本: ' + escHtml(APP_VERSION_STR) + '</div>' + updatHtml + '</div>' +
-        HISTORY_LINK +
-        '<button class="update-link" id="updateDownloadBtn">点击下载最新版</button>' +
-        '<button class="close-btn" id="updateCloseBtn">&times;</button>';
-      banner.classList.add('show');
+      showUpdatePill(ICONS.mega + ' 新版本 ' + escHtml(remoteVer), remoteVer, true);
       $('updateDownloadBtn').addEventListener('click', function() {
         var btn = this;
         btn.innerHTML = ICONS.spin + ' 下载中...';
@@ -442,33 +486,19 @@ function checkUpdate() {
             a.click();
             a.remove();
             setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
-            btn.textContent = '点击下载最新版';
+            btn.textContent = '下载';
             btn.disabled = false;
           })
           .catch(function() {
-            btn.textContent = '点击下载最新版';
+            btn.textContent = '下载';
             btn.disabled = false;
             addLog('下载失败，请稍后重试', 'error');
           });
       });
-      $('updateCloseBtn').addEventListener('click', function() {
-        banner.classList.remove('show');
-        localStorage.setItem('dismissedVersion', remoteVer);
-      });
     })
     .catch(function(err) {
       addLog('检查更新失败: ' + (err && err.message ? err.message : err), 'error');
-      var banner = $('updateBanner');
-      var inner = banner.querySelector('.update-banner-inner');
-      inner.innerHTML =
-        '<div class="update-info"><strong>' + ICONS.warn + ' 检查更新失败</strong>' +
-        '<div style="margin-top:4px;font-size:.78rem;color:var(--text2)">网络异常，请稍后重试</div></div>' +
-        HISTORY_LINK +
-        '<button class="close-btn" id="updateCloseBtn">&times;</button>';
-      banner.classList.add('show');
-      $('updateCloseBtn').addEventListener('click', function() {
-        banner.classList.remove('show');
-      });
+      showUpdatePill(ICONS.warn + ' 检查更新失败');
     });
 }
 
@@ -501,24 +531,13 @@ function initWorker() {
   }
 }
 
-function getPreferredTheme() {
-  var saved = localStorage.getItem('theme');
-  if (saved) return saved;
-  try {
-    var mq = window.matchMedia('(prefers-color-scheme: dark)');
-    if (mq && mq.matches) return 'dark';
-  } catch(e) {}
-  return 'dark';
-}
-
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   $('themeBtn').innerHTML = theme === 'dark' ? ICONS.moon : ICONS.sun;
-  redrawWaveforms();
 }
 
 function setupTheme() {
-  applyTheme(getPreferredTheme());
+  applyTheme(document.documentElement.dataset.theme);
 
   // 监听系统主题变化（兼容 addListener / addEventListener）
   try {
@@ -545,7 +564,7 @@ document.addEventListener('DOMContentLoaded', function() {
   setupUpload();
   setupParams();
   setupLogToggle();
-  $('themeBtn').addEventListener('click', function(e) { toggleTheme(e); });
+  $('themeBtn').addEventListener('click', toggleTheme);
   $('startBtn').addEventListener('click', startProcessing);
   $('cancelBtn').addEventListener('click', cancelProcessing);
   $('downloadAllBtn').addEventListener('click', downloadAll);
@@ -574,24 +593,18 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 });
 
-function toggleTheme(e) {
-  var x = e.clientX, y = e.clientY;
-  document.documentElement.style.setProperty('--click-x', x + 'px');
-  document.documentElement.style.setProperty('--click-y', y + 'px');
-  var current = document.documentElement.getAttribute('data-theme');
-  var next = current === 'dark' ? 'light' : 'dark';
-  localStorage.setItem('theme', next);
-  var applied = false;
-  function doApply() { if (!applied) { applied = true; applyTheme(next); } }
-  if (document.startViewTransition) {
-    try {
-      var tr = document.startViewTransition(doApply);
-      if (tr && tr.finished && tr.finished.catch) tr.finished.catch(function() {});
-    } catch(err) {
-      doApply();
-    }
-  } else {
-    doApply();
+function toggleTheme() {
+  var next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('theme', next); } catch (e) {}
+  function change() { applyTheme(next); }
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    change();
+    return;
+  }
+  try {
+    document.startViewTransition(change);
+  } catch (e) {
+    change();
   }
 }
 
@@ -601,12 +614,31 @@ function setupUpload() {
 
   zone.addEventListener('click', function() { input.click(); });
 
-  zone.addEventListener('dragover', function(e) {
+  var dragDepth = 0;
+  function hasFiles(e) {
+    return e.dataTransfer && e.dataTransfer.types.includes('Files');
+  }
+  function clearDropHint() {
+    dragDepth = 0;
+    document.body.classList.remove('dragging-file');
+  }
+  document.addEventListener('dragenter', function(e) {
+    if (!hasFiles(e)) return;
     e.preventDefault();
-    zone.classList.add('dragover');
+    dragDepth++;
+    document.body.classList.add('dragging-file');
   });
-  zone.addEventListener('dragleave', function() { zone.classList.remove('dragover'); });
-  zone.addEventListener('drop', function(e) {
+  document.addEventListener('dragover', function(e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  document.addEventListener('dragleave', function() {
+    if (dragDepth && --dragDepth === 0) clearDropHint();
+  });
+  document.addEventListener('drop', function(e) {
+    clearDropHint();
+    if (!hasFiles(e)) return;
     e.preventDefault();
     zone.classList.remove('dragover');
     if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
@@ -740,7 +772,6 @@ function cleanupPrevious() {
   playbackPositions = {};
   if (worker) { worker.terminate(); worker = null; }
   isProcessing = false;
-  _waveformCanvases = [];
   $('progressFill').classList.remove('active');
   $('statusText').classList.remove('pulse');
   $('resultsList').innerHTML = '';
@@ -1046,15 +1077,6 @@ function showResults(segments) {
     idxDiv.className = 'index';
     idxDiv.textContent = i + 1;
 
-    var waveWrap = document.createElement('div');
-    waveWrap.className = 'waveform-wrap';
-    if (!_showWaveforms) waveWrap.style.display = 'none';
-    var canvas = document.createElement('canvas');
-    canvas.width = 240;
-    canvas.height = 72;
-    canvas._samples = seg.samples;
-    waveWrap.appendChild(canvas);
-
     var info = document.createElement('div');
     info.className = 'info';
     info.innerHTML = '<div class="name">' + escHtml(seg.name) + '</div><div class="duration">' + formatDurShort(seg.duration) + ' · ' + formatSize(seg.size) + '</div>';
@@ -1092,7 +1114,6 @@ function showResults(segments) {
     progRow.appendChild(timeCur);
     progRow.appendChild(progBar);
     progRow.appendChild(timeTotal);
-
     // 绑定进度条拖动事件
     (function(idx, bar, fill, cur) {
       bar.addEventListener('pointerdown', function(e) {
@@ -1102,39 +1123,11 @@ function showResults(segments) {
     })(i, progBar, progFill, timeCur);
 
     card.appendChild(idxDiv);
-    card.appendChild(waveWrap);
     card.appendChild(info);
     card.appendChild(actions);
     card.appendChild(progRow);
     list.appendChild(card);
-
-    // 波形开关打开时才渲染
-    if (_showWaveforms) {
-      drawWaveform(canvas, seg.samples);
-      registerWaveform(canvas, seg.samples);
-    }
   }
-
-  // 波形图开关
-  var toggle = $('waveToggle');
-  toggle.checked = _showWaveforms;
-  toggle.onchange = function() {
-    _showWaveforms = this.checked;
-    var wraps = document.querySelectorAll('.waveform-wrap');
-    if (_showWaveforms) {
-      wraps.forEach(function(w) {
-        w.style.display = '';
-        var c = w.querySelector('canvas');
-        if (c && c._samples) {
-          drawWaveform(c, c._samples);
-          registerWaveform(c, c._samples);
-        }
-      });
-    } else {
-      wraps.forEach(function(w) { w.style.display = 'none'; });
-      _waveformCanvases = [];
-    }
-  };
 
   setTimeout(function() {
     var first = $('result-0');
@@ -1325,7 +1318,7 @@ function doPlay(index, btn) {
     source.start(0, offset);
 
     var cardRect = card.getBoundingClientRect();
-    var targetY = cardRect.top + window.scrollY - window.innerHeight * 0.4;
+    var targetY = cardRect.top + window.scrollY - window.innerHeight * 0.55;
     window.scrollTo({ top: targetY, behavior: 'smooth' });
 
     if (pb.timerId) clearInterval(pb.timerId);
@@ -1430,80 +1423,6 @@ function pbReset() {
   pb.offset = 0;
 }
 
-function drawWaveform(canvas, samples) {
-  var ctx = canvas.getContext('2d');
-  var w = canvas.width, h = canvas.height;
-  var mid = h / 2;
-
-  var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-  var waveColor = isDark ? '#4CC2FF' : '#0067C0';
-  var bgColor = isDark ? '#303030' : '#ECECEC';
-  var centerColor = isDark ? '#4A4A4A' : '#D9D9D9';
-
-  var imageData = ctx.createImageData(w, h);
-  var pixels = imageData.data;
-
-  var bgR = parseInt(bgColor.slice(1,3), 16);
-  var bgG = parseInt(bgColor.slice(3,5), 16);
-  var bgB = parseInt(bgColor.slice(5,7), 16);
-
-  for (var y = 0; y < h; y++) {
-    for (var x = 0; x < w; x++) {
-      var idx = (y * w + x) * 4;
-      pixels[idx] = bgR;
-      pixels[idx+1] = bgG;
-      pixels[idx+2] = bgB;
-      pixels[idx+3] = 255;
-    }
-  }
-
-  var waveR = parseInt(waveColor.slice(1,3), 16);
-  var waveG = parseInt(waveColor.slice(3,5), 16);
-  var waveB = parseInt(waveColor.slice(5,7), 16);
-
-  var spp = samples.length / w;
-  for (var x = 0; x < w; x++) {
-    var start = Math.floor(x * spp);
-    var end = Math.min(Math.floor((x + 1) * spp), samples.length);
-    var min = 0, max = 0;
-    for (var j = start; j < end; j++) {
-      var v = samples[j];
-      if (v < min) min = v;
-      if (v > max) max = v;
-    }
-    var top = Math.round(mid + min * (mid - 4));
-    var bottom = Math.round(mid + max * (mid - 4));
-    for (var y = top; y <= bottom; y++) {
-      var idx = (y * w + x) * 4;
-      pixels[idx] = waveR;
-      pixels[idx+1] = waveG;
-      pixels[idx+2] = waveB;
-      pixels[idx+3] = 255;
-    }
-  }
-
-  ctx.putImageData(imageData, 0, 0);
-
-  ctx.strokeStyle = centerColor;
-  ctx.lineWidth = 0.5;
-  ctx.beginPath();
-  ctx.moveTo(0, mid);
-  ctx.lineTo(w, mid);
-  ctx.stroke();
-}
-
-var _waveformCanvases = [];
-
-function registerWaveform(canvas, samples) {
-  _waveformCanvases.push({ canvas: canvas, samples: samples });
-}
-
-function redrawWaveforms() {
-  for (var i = 0; i < _waveformCanvases.length; i++) {
-    drawWaveform(_waveformCanvases[i].canvas, _waveformCanvases[i].samples);
-  }
-}
-
 function formatSize(bytes) {
   if (bytes < 1024) return bytes + ' B';
   if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
@@ -1532,7 +1451,6 @@ function cleanupResults() {
   for (var i = 0; i < results.length; i++) {
     if (results[i].url) URL.revokeObjectURL(results[i].url);
   }
-  _waveformCanvases = [];
   $('resultsList').innerHTML = '';
   $('resultsSection').classList.remove('show');
   stopPlay();
@@ -1638,40 +1556,6 @@ function fillSlider(el) {
 }
 
 (function() {
-  var pane = $('navPane');
-  var toggleBtn = $('paneToggle');
-  var scrim = $('navScrim');
-  function isMobile() { return window.innerWidth <= 768; }
-  function saveState() {
-    try {
-      localStorage.setItem('navCollapsed', pane.classList.contains('collapsed') ? '1' : '0');
-      localStorage.setItem('navOpen', pane.classList.contains('open') ? '1' : '0');
-    } catch(e) {}
-  }
-  function setPane(open) {
-    if (isMobile()) {
-      pane.classList.toggle('open', open);
-      if (scrim) scrim.classList.toggle('show', open);
-    } else {
-      pane.classList.toggle('collapsed', !open);
-    }
-    saveState();
-  }
-  try {
-    if (isMobile()) {
-      if (localStorage.getItem('navOpen') === '1') { pane.classList.add('open'); if (scrim) scrim.classList.add('show'); }
-    } else if (localStorage.getItem('navCollapsed') === '1') {
-      pane.classList.add('collapsed');
-    }
-  } catch(e) {}
-  toggleBtn.addEventListener('click', function() {
-    setPane(isMobile() ? !pane.classList.contains('open') : pane.classList.contains('collapsed'));
-  });
-  if (scrim) scrim.addEventListener('click', function() { setPane(false); });
-  window.addEventListener('resize', function() {
-    if (!isMobile()) { pane.classList.remove('open'); if (scrim) scrim.classList.remove('show'); }
-  });
-
   var dialog = $('helpDialog');
   var aboutDialog = $('aboutDialog');
   var navItems = document.querySelectorAll('.nav-item[data-action]');
@@ -1716,20 +1600,6 @@ function fillSlider(el) {
   var ver = (typeof APP_VERSION_STR !== 'undefined') ? APP_VERSION_STR : '';
   if ($('navAboutVer')) $('navAboutVer').textContent = ver;
   if ($('aboutVer')) $('aboutVer').textContent = '版本 ' + ver;
-
-  document.addEventListener('click', function(e) {
-    var t = e.target;
-    var a = t && t.closest ? t.closest('a[href]') : null;
-    if (!a) return;
-    var href = a.getAttribute('href');
-    if (!href || !/\.html$/.test(href)) return;
-    if (a.target === '_blank') return;
-    e.preventDefault();
-    try { sessionStorage.setItem('navAnimate', '1'); } catch(err) {}
-    var c = document.querySelector('.container');
-    if (c) { c.style.transition = 'opacity 140ms ease'; c.style.opacity = '0'; }
-    setTimeout(function() { window.location.href = href; }, 140);
-  });
 })();
 </script>
 </body>
